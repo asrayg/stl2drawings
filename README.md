@@ -26,8 +26,3 @@ writes 14 PNGs into `out/model/`:
 - `--samples N` — HLR samples per edge. default 24. higher = more accurate visible/hidden split, slower
 - `--ext svg` — output svg or pdf instead of png
 - `--size 4 --dpi 300` — figure size / resolution
-
-## notes
-
-- big meshes are slow. body 08 (~115k faces) takes a while per view — pick a subset with `--views`
-- if details look missing on a part, try `--angle 2` or `--angle 3`
