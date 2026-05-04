@@ -27,6 +27,16 @@ def _iso(x: float, y: float, z: float) -> np.ndarray:
     return v / np.linalg.norm(v)
 
 
+def _has_embree() -> bool:
+    for modname in ("embreex", "pyembree"):
+        try:
+            __import__(modname)
+            return True
+        except ImportError:
+            continue
+    return False
+
+
 VIEWS: dict[str, np.ndarray] = {
     # Orthographic
     "front":  np.array([0.0, -1.0,  0.0]),
@@ -136,7 +146,7 @@ def hlr_visibility(
     view_dir: np.ndarray,
     samples: int,
     eps: float,
-    batch_rays: int = 50_000,
+    batch_rays: int = 2_000,
 ) -> np.ndarray:
     """(E, samples) bool mask, True = hidden. Back-face culls trivially-hidden
     edges before ray casting."""
@@ -262,6 +272,11 @@ def main():
                          "Default 5; lower (2-3) for more curve detail.")
     ap.add_argument("--samples", type=int, default=24,
                     help="HLR samples per edge (default: 24)")
+    ap.add_argument("--max-faces", type=int, default=100_000,
+                    help="Decimate the mesh to at most this many faces before "
+                         "HLR. The rtree ray backend OOMs on dense meshes "
+                         "(esp. iso views); install pyembree/embreex to avoid "
+                         "decimation. Set to 0 to disable. Default: 100000.")
     ap.add_argument("--ext", choices=["png", "svg", "pdf"], default="png",
                     help="Output file format (default: png)")
     ap.add_argument("--size", type=float, default=4.0,
@@ -273,6 +288,22 @@ def main():
     if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
         raise SystemExit(f"Could not load a triangle mesh from {args.stl}")
     mesh.apply_translation(-mesh.centroid)
+
+    has_embree = _has_embree()
+    if args.max_faces and len(mesh.faces) > args.max_faces and not has_embree:
+        before = len(mesh.faces)
+        try:
+            mesh = mesh.simplify_quadric_decimation(args.max_faces)
+        except Exception as e:
+            raise SystemExit(
+                f"Mesh has {before} faces (> {args.max_faces}) and "
+                f"decimation failed: {e}. Install fast-simplification or "
+                f"pyembree/embreex, or pass --max-faces 0 to skip."
+            )
+        print(f"Decimated mesh: {before} -> {len(mesh.faces)} faces")
+    elif not has_embree and len(mesh.faces) > 50_000:
+        print(f"Note: {len(mesh.faces)} faces with rtree ray backend may be "
+              f"slow. `pip install embreex` for a much faster path.")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
