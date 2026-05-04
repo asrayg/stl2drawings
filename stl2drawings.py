@@ -136,6 +136,7 @@ def hlr_visibility(
     view_dir: np.ndarray,
     samples: int,
     eps: float,
+    batch_rays: int = 50_000,
 ) -> np.ndarray:
     """(E, samples) bool mask, True = hidden. Back-face culls trivially-hidden
     edges before ray casting."""
@@ -158,8 +159,14 @@ def hlr_visibility(
         pts = sub[:, 0:1] * (1.0 - t)[None, :, None] + sub[:, 1:2] * t[None, :, None]
         flat = pts.reshape(-1, 3)
         origins = flat + view_dir * eps
-        directions = np.broadcast_to(view_dir, (len(flat), 3))
-        hits = mesh.ray.intersects_any(origins, directions)
+        # rtree's intersects_any allocates per-ray temporaries; on big meshes a
+        # single huge call can OOM. Batch to keep peak memory bounded.
+        hits = np.empty(len(flat), dtype=bool)
+        for start in range(0, len(flat), batch_rays):
+            stop = start + batch_rays
+            chunk = origins[start:stop]
+            directions = np.broadcast_to(view_dir, chunk.shape)
+            hits[start:stop] = mesh.ray.intersects_any(chunk, directions)
         hidden[visible_idx] = hits.reshape(len(visible_idx), samples)
 
     return hidden
